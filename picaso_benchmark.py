@@ -183,7 +183,7 @@ def write_spectra(inputs, bin_edges, albedos):
         "Other relevant inputs:",
         f"- N2 is used as a filler gas.",
         f"- Opacity file {OPACITY_FILE.name}.",
-        f"- Phase = 0 (full phase)"
+        f"- Phase = 0 (full phase)",
         f"- Spectral resolution ~ {RESOLVING_POWER}.",
         "",
     ))

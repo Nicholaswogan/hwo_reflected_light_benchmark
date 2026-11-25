@@ -18,6 +18,10 @@ python -m pip install --no-deps --no-build-isolation \
   "picaso @ https://github.com/Nicholaswogan/picaso/archive/3b7fa0c8e0ab9a7460a0d11d911196b8f9a92db7.zip"
 ```
 
+# Required data
+
+To run the benchmark you will need to download the data folder in our shared google driver `Characterization DRM Materials/hwo_reflected_light_benchmark_data/data`. Next place the contents of the download into `data/`.
+
 # Running the benchmark
 
 Ensure the `hwo_benchmark` conda environment is active then run `main.py` from the root of the repo.

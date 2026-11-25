@@ -9,9 +9,11 @@ from scipy.interpolate import interp1d
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
+RESULTS_DIR = ROOT / "results"
 OPACITY_FILE = DATA_DIR / "opacities_photochem_0.2_2.0_R15000_v2_tiny.h5"
 WAVELENGTH_RANGE = (0.2, 2.0)  # µm
-PLOT_RESOLUTION = 500
+RESOLVING_POWER = 140
+CLOUD_FRACTIONS = (0.0, 0.5, 1.0)
 TOP_PRESSURE = 1e-8  # bar
 TRACE_GASES = ("O2", "H2O", "CO2", "CH4", "O3", "CO")
 REQUIRED_INPUTS = (
@@ -154,35 +156,77 @@ def spectrum(inputs: dict, rad: Radtran) -> tuple[np.ndarray, np.ndarray, np.nda
     return result.wavelength_um.copy(), result.albedo.copy(), result.fpfs.copy()
 
 
-def plot_spectrum(bin_edges, albedo, surface_albedo):
-    from matplotlib.figure import Figure
+def write_spectra(inputs, bin_edges, albedos):
+    descriptions = {
+        **{gas: f"{gas} volume mixing ratio" for gas in TRACE_GASES},
+        "T": "isothermal atmospheric temperature in kelvin",
+        "As": "Lambertian surface albedo",
+        "log10_pc": "base-10 logarithm of cloud-top pressure in bar",
+        "log10_dpc": "base-10 logarithm of cloud pressure thickness in bar",
+        "log10_tauc": "base-10 logarithm of cloudy-column optical depth at 0.55 microns",
+        "log10_Rp": "base-10 logarithm of planet radius in Earth radii",
+        "log10_Mp": "base-10 logarithm of planet mass in Earth masses",
+        "log10P_surf": "base-10 logarithm of surface pressure in bar",
+    }
+    header = [
+        "Spectrum of a modern Earth-like planet with PICASO.",
+        f"The setup has {len(REQUIRED_INPUTS)} input parameters as follows.",
+    ]
+    for key in REQUIRED_INPUTS:
+        if key == "fc":
+            fractions = ", ".join(f"{fraction:g}" for fraction in CLOUD_FRACTIONS)
+            header.append(f"- fc = {fractions} (cloud coverage fraction, varied across the three cases)")
+        else:
+            header.append(f"- {key} = {inputs[key]:.12g} ({descriptions[key]})")
+    header.extend((
+        "",
+        "Other relevant inputs:",
+        f"- N2 is used as a filler gas.",
+        f"- Opacity file {OPACITY_FILE.name}.",
+        f"- Phase = 0 (full phase)"
+        f"- Spectral resolution ~ {RESOLVING_POWER}.",
+        "",
+    ))
 
-    native_edges = utils.wavelength_edges_from_bin_edges(bin_edges)
-    lower, upper = WAVELENGTH_RANGE
-    plot_edges = utils.grid_near_resolution(
-        max(lower, native_edges[0]), min(upper, native_edges[-1]), PLOT_RESOLUTION
+    columns = (
+        "lambda_start_um", "lambda_end_um",
+        *(f"albedo_fc_{fraction:g}" for fraction in CLOUD_FRACTIONS),
     )
-    albedo = utils.rebin(native_edges, albedo, plot_edges)
+    width = 20
+    header.append(" ".join(f"{column:>{width}}" for column in columns))
+    output = RESULTS_DIR / "picaso_benchmark.txt"
+    np.savetxt(
+        output,
+        np.column_stack((bin_edges[:-1], bin_edges[1:], *albedos)),
+        fmt="  " + " ".join([f"%{width}.12e"] * len(columns)),
+        header="\n".join(header),
+        encoding="utf-8",
+    )
+    print(f"Saved {output}")
+
+
+def plot_spectra(bin_edges, albedos, surface_albedo):
+    from matplotlib.figure import Figure
 
     figure = Figure(figsize=(9, 4.5), layout="constrained")
     ax = figure.subplots()
-    ax.stairs(albedo, plot_edges, baseline=None, color="black", linewidth=0.9)
+    for fraction, albedo, color in zip(CLOUD_FRACTIONS, albedos, ("#28668c", "black", "#ae521f")):
+        ax.stairs(albedo, bin_edges, baseline=None, color=color, linewidth=1.1,
+                  label=f"{fraction:.0%} clouds")
     ax.set(
         xlim=WAVELENGTH_RANGE,
-        ylim=(0, max(0.4, 1.05 * albedo.max())),
+        ylim=(0, max(0.4, 1.05 * albedos.max())),
         xlabel="Wavelength (µm)",
         ylabel="Geometric albedo (full phase)",
     )
-    ax.text(
-        0.98, 0.95, f"Surface albedo = {surface_albedo:.2f}",
-        ha="right", va="top", transform=ax.transAxes,
-    )
-    output = ROOT / "picaso_benchmark.png"
+    ax.legend(loc="upper right")
+    output = RESULTS_DIR / "picaso_benchmark.png"
     figure.savefig(output, dpi=200)
     print(f"Saved {output}")
 
 
 def main():
+    RESULTS_DIR.mkdir(exist_ok=True)
     modern_earth = {
         "O2": 0.21,
         "H2O": 3e-3,
@@ -195,14 +239,20 @@ def main():
         "log10_pc": np.log10(0.6),
         "log10_dpc": np.log10(0.1),
         "log10_tauc": 1.0,
-        "fc": 0.5,
         "log10_Rp": 0.0,
         "log10_Mp": 0.0,
         "log10P_surf": 0.0,
     }
     rad = Radtran(opacity_filename=OPACITY_FILE, phase_kwargs={"phase_angle": 0.0})
-    _, albedo, _ = spectrum(modern_earth, rad)
-    plot_spectrum(rad.opacities.bin_edges, albedo, modern_earth["As"])
+    native_edges = utils.wavelength_edges_from_bin_edges(rad.opacities.bin_edges)
+    bin_edges = utils.grid_near_resolution(*WAVELENGTH_RANGE, RESOLVING_POWER)
+    albedos = []
+    for fraction in CLOUD_FRACTIONS:
+        _, albedo, _ = spectrum({**modern_earth, "fc": fraction}, rad)
+        albedos.append(utils.rebin(native_edges, albedo, bin_edges))
+    albedos = np.array(albedos)
+    write_spectra(modern_earth, bin_edges, albedos)
+    plot_spectra(bin_edges, albedos, modern_earth["As"])
 
 
 if __name__ == "__main__":

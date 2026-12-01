@@ -24,10 +24,17 @@ To run the benchmark you will need to download the data folder in our shared goo
 
 # Running the benchmark
 
-Ensure the `hwo_benchmark` conda environment is active then run `main.py` from the root of the repo.
+Ensure the `hwo_benchmark` conda environment is active then run `main.py` from the root of the repo. To run both the PICASSO and Rfast benchmark cases:
 
 ```sh
 python main.py
+```
+
+Or, to run the cases separately:
+
+```sh
+python main.py picaso
+python main.py rfast
 ```
 
 The results are then put into the `results/` directory.
